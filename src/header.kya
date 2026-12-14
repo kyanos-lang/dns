@@ -1,0 +1,104 @@
+//! DNS header (RFC 1035 §4.1.1) encode/decode.
+
+mod std;
+
+import error::DnsWireError;
+import error::err_truncated;
+import std::bytes::append_u16_be;
+import std::bytes::read_u16_be;
+import std::result::Result;
+import std::vec::Vec;
+import std::vec::with_capacity;
+
+/// 12-byte DNS header fields (host-order integers).
+pub struct Header {
+    pub id: i32,
+    pub flags: i32,
+    pub qdcount: i32,
+    pub ancount: i32,
+    pub nscount: i32,
+    pub arcount: i32,
+}
+
+pub fn header_new(id: i32, flags: i32) -> Header {
+    return Header {
+        id: id,
+        flags: flags,
+        qdcount: 0,
+        ancount: 0,
+        nscount: 0,
+        arcount: 0,
+    };
+}
+
+/// Encode a 12-byte header into `out`.
+pub fn encode_header(out: &mut Vec<u8>, h: &Header) {
+    append_u16_be(out, h.id as u16);
+    append_u16_be(out, h.flags as u16);
+    append_u16_be(out, h.qdcount as u16);
+    append_u16_be(out, h.ancount as u16);
+    append_u16_be(out, h.nscount as u16);
+    append_u16_be(out, h.arcount as u16);
+}
+
+/// Decode a header starting at `off`. Returns `(Header, next_off)`.
+pub fn decode_header(buf: &[u8], off: usize) -> Result<(Header, usize), DnsWireError> {
+    match read_u16_be(buf, off) {
+        None => {
+            return Result::Err(err_truncated(off as i32, "header id"));
+        }
+        Some(id) => {
+            match read_u16_be(buf, off + 2usize) {
+                None => {
+                    return Result::Err(err_truncated(off as i32, "header flags"));
+                }
+                Some(flags) => {
+                    match read_u16_be(buf, off + 4usize) {
+                        None => {
+                            return Result::Err(err_truncated(off as i32, "header qdcount"));
+                        }
+                        Some(qd) => {
+                            match read_u16_be(buf, off + 6usize) {
+                                None => {
+                                    return Result::Err(err_truncated(off as i32, "header ancount"));
+                                }
+                                Some(an) => {
+                                    match read_u16_be(buf, off + 8usize) {
+                                        None => {
+                                            return Result::Err(err_truncated(off as i32, "header nscount"));
+                                        }
+                                        Some(ns) => {
+                                            match read_u16_be(buf, off + 10usize) {
+                                                None => {
+                                                    return Result::Err(err_truncated(off as i32, "header arcount"));
+                                                }
+                                                Some(ar) => {
+                                                    let h = Header {
+                                                        id: id as i32,
+                                                        flags: flags as i32,
+                                                        qdcount: qd as i32,
+                                                        ancount: an as i32,
+                                                        nscount: ns as i32,
+                                                        arcount: ar as i32,
+                                                    };
+                                                    return Result::Ok((h, off + 12usize));
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Standalone header encode to a new buffer.
+pub fn header_to_bytes(h: &Header) -> Vec<u8> {
+    let mut out = with_capacity<u8>(12usize);
+    encode_header(&mut out, h);
+    return out;
+}

@@ -1,0 +1,554 @@
+//! Resource records + typed RDATA (A/AAAA/MX/CNAME/TXT/OPT/Unknown).
+
+mod std;
+
+import error::DnsWireError;
+import error::err_bad_rdata;
+import error::err_truncated;
+import name::decode_name;
+import name::encode_name;
+import std::bytes::append_u16_be;
+import std::bytes::append_u32_be;
+import std::bytes::copy_range;
+import std::bytes::read_u16_be;
+import std::bytes::read_u32_be;
+import std::bytes::slice_ptr;
+import std::result::Result;
+import std::str::clone;
+import std::str::from_utf8;
+import std::str::to_utf8;
+import std::vec::Vec;
+import std::vec::with_capacity;
+
+pub const TYPE_A: i32 = 1;
+pub const TYPE_NS: i32 = 2;
+pub const TYPE_CNAME: i32 = 5;
+pub const TYPE_MX: i32 = 15;
+pub const TYPE_TXT: i32 = 16;
+pub const TYPE_AAAA: i32 = 28;
+pub const TYPE_OPT: i32 = 41;
+pub const CLASS_IN: i32 = 1;
+
+pub struct EdnsOption {
+    pub code: i32,
+    pub data: Vec<u8>,
+}
+
+pub struct MxRdata {
+    pub preference: i32,
+    pub exchange: string,
+}
+
+pub struct OptRdata {
+    pub udp_payload: i32,
+    pub ext_rcode: i32,
+    pub version: i32,
+    pub flags: i32,
+    pub options: Vec<EdnsOption>,
+}
+
+pub struct UnknownRdata {
+    pub rtype: i32,
+    pub data: Vec<u8>,
+}
+
+pub enum Rdata {
+    A(Vec<u8>),
+    Aaaa(Vec<u8>),
+    Cname(string),
+    Mx(MxRdata),
+    Txt(string),
+    Opt(OptRdata),
+    Unknown(UnknownRdata),
+}
+
+pub struct Question {
+    pub name: string,
+    pub qtype: i32,
+    pub qclass: i32,
+}
+
+pub struct Rr {
+    pub name: string,
+    pub rtype: i32,
+    pub class: i32,
+    pub ttl: i32,
+    pub rdata: Rdata,
+}
+
+fn packet_byte(buf: &[u8], i: usize) -> u8 {
+    unsafe {
+        let p = (slice_ptr(buf) + i) as *const u8;
+        return *p;
+    }
+}
+
+fn append_bytes(dst: &mut Vec<u8>, src: &[u8]) {
+    let mut i: usize = 0usize;
+    while len(src) > i {
+        dst.push(packet_byte(src, i));
+        i = i + 1usize;
+    }
+}
+
+pub fn encode_question(out: &mut Vec<u8>, q: &Question) -> Result<(), DnsWireError> {
+    match encode_name(out, q.name.as_str()) {
+        Err(e) => {
+            let bad: Result<(), DnsWireError> = Result::Err(e);
+            return bad;
+        }
+        Ok(_) => {}
+    };
+    append_u16_be(out, q.qtype as u16);
+    append_u16_be(out, q.qclass as u16);
+    let ok: Result<(), DnsWireError> = Result::Ok(());
+    return ok;
+}
+
+pub fn decode_question(buf: &[u8], off: usize) -> Result<(Question, usize), DnsWireError> {
+    match decode_name(buf, off) {
+        Err(e) => {
+            let bad: Result<(Question, usize), DnsWireError> = Result::Err(e);
+            return bad;
+        }
+        Ok(pair) => {
+            let (name, npos) = pair;
+            let mut pos = npos;
+            match read_u16_be(buf, pos) {
+                None => {
+                    let bad: Result<(Question, usize), DnsWireError> =
+                        Result::Err(err_truncated(pos as i32, "qtype"));
+                    return bad;
+                }
+                Some(qt) => {
+                    pos = pos + 2usize;
+                    match read_u16_be(buf, pos) {
+                        None => {
+                            let bad: Result<(Question, usize), DnsWireError> =
+                                Result::Err(err_truncated(pos as i32, "qclass"));
+                            return bad;
+                        }
+                        Some(qc) => {
+                            pos = pos + 2usize;
+                            let q = Question {
+                                name: name,
+                                qtype: qt as i32,
+                                qclass: qc as i32,
+                            };
+                            let ok: Result<(Question, usize), DnsWireError> = Result::Ok((q, pos));
+                            return ok;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn encode_opt_options(out: &mut Vec<u8>, options: &Vec<EdnsOption>) {
+    let n = options.size();
+    let mut i: usize = 0usize;
+    while n > i {
+        let opt = options.get(i);
+        append_u16_be(out, opt.code as u16);
+        append_u16_be(out, opt.data.size() as u16);
+        append_bytes(out, opt.data.as_slice());
+        i = i + 1usize;
+    }
+}
+
+fn encode_rdata_bytes(out: &mut Vec<u8>, rd: &Rdata) -> Result<(), DnsWireError> {
+    match rd {
+        A(addr) => {
+            if addr.size() != 4usize {
+                let bad: Result<(), DnsWireError> = Result::Err(err_bad_rdata(-1, "A len"));
+                return bad;
+            }
+            append_bytes(out, addr.as_slice());
+            let ok: Result<(), DnsWireError> = Result::Ok(());
+            return ok;
+        }
+        Aaaa(addr) => {
+            if addr.size() != 16usize {
+                let bad: Result<(), DnsWireError> = Result::Err(err_bad_rdata(-1, "AAAA len"));
+                return bad;
+            }
+            append_bytes(out, addr.as_slice());
+            let ok: Result<(), DnsWireError> = Result::Ok(());
+            return ok;
+        }
+        Cname(n) => {
+            return encode_name(out, n.as_str());
+        }
+        Mx(mx) => {
+            append_u16_be(out, mx.preference as u16);
+            return encode_name(out, mx.exchange.as_str());
+        }
+        Txt(text) => {
+            let raw = to_utf8(text.as_str());
+            let mut rem = raw.size();
+            let mut off: usize = 0usize;
+            if rem == 0usize {
+                out.push(0u8);
+                let ok: Result<(), DnsWireError> = Result::Ok(());
+                return ok;
+            }
+            while rem > 0usize {
+                let mut chunk = rem;
+                if chunk > 255usize {
+                    chunk = 255usize;
+                }
+                out.push(chunk as u8);
+                let mut j: usize = 0usize;
+                while chunk > j {
+                    out.push(packet_byte(raw.as_slice(), off + j));
+                    j = j + 1usize;
+                }
+                off = off + chunk;
+                rem = rem - chunk;
+            }
+            let ok: Result<(), DnsWireError> = Result::Ok(());
+            return ok;
+        }
+        Opt(opt) => {
+            encode_opt_options(out, &opt.options);
+            let ok: Result<(), DnsWireError> = Result::Ok(());
+            return ok;
+        }
+        Unknown(u) => {
+            append_bytes(out, u.data.as_slice());
+            let ok: Result<(), DnsWireError> = Result::Ok(());
+            return ok;
+        }
+    };
+    let bad: Result<(), DnsWireError> = Result::Err(err_bad_rdata(-1, "rdata kind"));
+    return bad;
+}
+
+/// Encode one RR. For OPT, `class`/`ttl` are taken from OptRdata (udp/flags).
+pub fn encode_rr(out: &mut Vec<u8>, rr: &Rr) -> Result<(), DnsWireError> {
+    match encode_name(out, rr.name.as_str()) {
+        Err(e) => {
+            let bad: Result<(), DnsWireError> = Result::Err(e);
+            return bad;
+        }
+        Ok(_) => {}
+    };
+    let mut rtype = rr.rtype;
+    let mut class = rr.class;
+    let mut ttl = rr.ttl;
+    match &rr.rdata {
+        Opt(opt) => {
+            rtype = TYPE_OPT;
+            class = opt.udp_payload;
+            ttl = ((opt.ext_rcode & 255) << 24) | ((opt.version & 255) << 16) | (opt.flags & 65535);
+        }
+        _ => {}
+    };
+    append_u16_be(out, rtype as u16);
+    append_u16_be(out, class as u16);
+    append_u32_be(out, ttl as u32);
+    let rd_start = out.size();
+    append_u16_be(out, 0u16);
+    let body_start = out.size();
+    match encode_rdata_bytes(out, &rr.rdata) {
+        Err(e) => {
+            let bad: Result<(), DnsWireError> = Result::Err(e);
+            return bad;
+        }
+        Ok(_) => {}
+    };
+    let rdlen = (out.size() - body_start) as u16;
+    // patch length
+    let hi = ((rdlen >> 8u16) & 255u16) as u8;
+    let lo = (rdlen & 255u16) as u8;
+    // Vec set: rebuild via unsafe write if available — push-patch via index
+    unsafe {
+        let base = slice_ptr(out.as_slice());
+        let p = (base + rd_start) as *mut u8;
+        *p = hi;
+        let p2 = (base + rd_start + 1usize) as *mut u8;
+        *p2 = lo;
+    }
+    let ok: Result<(), DnsWireError> = Result::Ok(());
+    return ok;
+}
+
+fn decode_txt(buf: &[u8], start: usize, end: usize) -> Result<string, DnsWireError> {
+    let mut out: Vec<u8> = with_capacity<u8>(end - start);
+    let mut pos = start;
+    while end > pos {
+        let clen = packet_byte(buf, pos) as usize;
+        pos = pos + 1usize;
+        if pos + clen > end {
+            let bad: Result<string, DnsWireError> =
+                Result::Err(err_bad_rdata(start as i32, "TXT chunk"));
+            return bad;
+        }
+        let mut j: usize = 0usize;
+        while clen > j {
+            out.push(packet_byte(buf, pos + j));
+            j = j + 1usize;
+        }
+        pos = pos + clen;
+    }
+    let ok: Result<string, DnsWireError> = Result::Ok(from_utf8(out.as_slice()));
+    return ok;
+}
+
+fn decode_opt_options(buf: &[u8], start: usize, end: usize) -> Result<Vec<EdnsOption>, DnsWireError> {
+    let mut opts: Vec<EdnsOption> = with_capacity<EdnsOption>(2usize);
+    let mut pos = start;
+    while end > pos {
+        let code_u = match read_u16_be(buf, pos) {
+            None => {
+                let bad: Result<Vec<EdnsOption>, DnsWireError> =
+                    Result::Err(err_truncated(pos as i32, "opt code"));
+                return bad;
+            }
+            Some(code) => {
+                code
+            }
+        };
+        pos = pos + 2usize;
+        let olen_u = match read_u16_be(buf, pos) {
+            None => {
+                let bad: Result<Vec<EdnsOption>, DnsWireError> =
+                    Result::Err(err_truncated(pos as i32, "opt len"));
+                return bad;
+            }
+            Some(olen) => {
+                olen
+            }
+        };
+        pos = pos + 2usize;
+        let ol = olen_u as usize;
+        if pos + ol > end {
+            let bad: Result<Vec<EdnsOption>, DnsWireError> =
+                Result::Err(err_bad_rdata(pos as i32, "opt data"));
+            return bad;
+        }
+        let data = copy_range(buf, pos, pos + ol);
+        pos = pos + ol;
+        opts.push(EdnsOption {
+            code: code_u as i32,
+            data: data,
+        });
+    }
+    let ok: Result<Vec<EdnsOption>, DnsWireError> = Result::Ok(opts);
+    return ok;
+}
+
+fn decode_rdata(
+    buf: &[u8],
+    rtype: i32,
+    class: i32,
+    ttl: i32,
+    rd_start: usize,
+    rd_end: usize,
+) -> Result<Rdata, DnsWireError> {
+    if rtype == TYPE_A {
+        if rd_end - rd_start != 4usize {
+            let bad: Result<Rdata, DnsWireError> = Result::Err(err_bad_rdata(rd_start as i32, "A"));
+            return bad;
+        }
+        let ok: Result<Rdata, DnsWireError> =
+            Result::Ok(Rdata::A(copy_range(buf, rd_start, rd_end)));
+        return ok;
+    }
+    if rtype == TYPE_AAAA {
+        if rd_end - rd_start != 16usize {
+            let bad: Result<Rdata, DnsWireError> =
+                Result::Err(err_bad_rdata(rd_start as i32, "AAAA"));
+            return bad;
+        }
+        let ok: Result<Rdata, DnsWireError> =
+            Result::Ok(Rdata::Aaaa(copy_range(buf, rd_start, rd_end)));
+        return ok;
+    }
+    if rtype == TYPE_CNAME {
+        match decode_name(buf, rd_start) {
+            Err(e) => {
+                let bad: Result<Rdata, DnsWireError> = Result::Err(e);
+                return bad;
+            }
+            Ok(pair) => {
+                let (cname, _) = pair;
+                let ok: Result<Rdata, DnsWireError> = Result::Ok(Rdata::Cname(cname));
+                return ok;
+            }
+        }
+    }
+    if rtype == TYPE_MX {
+        match read_u16_be(buf, rd_start) {
+            None => {
+                let bad: Result<Rdata, DnsWireError> =
+                    Result::Err(err_truncated(rd_start as i32, "MX pref"));
+                return bad;
+            }
+            Some(pref) => {
+                match decode_name(buf, rd_start + 2usize) {
+                    Err(e) => {
+                        let bad: Result<Rdata, DnsWireError> = Result::Err(e);
+                        return bad;
+                    }
+                    Ok(pair) => {
+                        let (exchange, _) = pair;
+                        let ok: Result<Rdata, DnsWireError> = Result::Ok(Rdata::Mx(MxRdata {
+                            preference: pref as i32,
+                            exchange: exchange,
+                        }));
+                        return ok;
+                    }
+                }
+            }
+        }
+    }
+    if rtype == TYPE_TXT {
+        match decode_txt(buf, rd_start, rd_end) {
+            Err(e) => {
+                let bad: Result<Rdata, DnsWireError> = Result::Err(e);
+                return bad;
+            }
+            Ok(text) => {
+                let ok: Result<Rdata, DnsWireError> = Result::Ok(Rdata::Txt(text));
+                return ok;
+            }
+        }
+    }
+    if rtype == TYPE_OPT {
+        match decode_opt_options(buf, rd_start, rd_end) {
+            Err(e) => {
+                let bad: Result<Rdata, DnsWireError> = Result::Err(e);
+                return bad;
+            }
+            Ok(options) => {
+                let ok: Result<Rdata, DnsWireError> = Result::Ok(Rdata::Opt(OptRdata {
+                    udp_payload: class,
+                    ext_rcode: (ttl >> 24) & 255,
+                    version: (ttl >> 16) & 255,
+                    flags: ttl & 65535,
+                    options: options,
+                }));
+                return ok;
+            }
+        }
+    }
+    let ok: Result<Rdata, DnsWireError> = Result::Ok(Rdata::Unknown(UnknownRdata {
+        rtype: rtype,
+        data: copy_range(buf, rd_start, rd_end),
+    }));
+    return ok;
+}
+
+pub fn decode_rr(buf: &[u8], off: usize) -> Result<(Rr, usize), DnsWireError> {
+    match decode_name(buf, off) {
+        Err(e) => {
+            let bad: Result<(Rr, usize), DnsWireError> = Result::Err(e);
+            return bad;
+        }
+        Ok(np) => {
+            let (name, npos) = np;
+            let mut pos = npos;
+            match read_u16_be(buf, pos) {
+                None => {
+                    let bad: Result<(Rr, usize), DnsWireError> =
+                        Result::Err(err_truncated(pos as i32, "rtype"));
+                    return bad;
+                }
+                Some(rtype_u) => {
+                    pos = pos + 2usize;
+                    match read_u16_be(buf, pos) {
+                        None => {
+                            let bad: Result<(Rr, usize), DnsWireError> =
+                                Result::Err(err_truncated(pos as i32, "class"));
+                            return bad;
+                        }
+                        Some(class_u) => {
+                            pos = pos + 2usize;
+                            match read_u32_be(buf, pos) {
+                                None => {
+                                    let bad: Result<(Rr, usize), DnsWireError> =
+                                        Result::Err(err_truncated(pos as i32, "ttl"));
+                                    return bad;
+                                }
+                                Some(ttl_u) => {
+                                    pos = pos + 4usize;
+                                    match read_u16_be(buf, pos) {
+                                        None => {
+                                            let bad: Result<(Rr, usize), DnsWireError> =
+                                                Result::Err(err_truncated(pos as i32, "rdlen"));
+                                            return bad;
+                                        }
+                                        Some(rdlen_u) => {
+                                            pos = pos + 2usize;
+                                            let rd_start = pos;
+                                            let rd_end = pos + (rdlen_u as usize);
+                                            if rd_end > len(buf) {
+                                                let bad: Result<(Rr, usize), DnsWireError> =
+                                                    Result::Err(err_truncated(
+                                                        pos as i32,
+                                                        "rdata",
+                                                    ));
+                                                return bad;
+                                            }
+                                            let rtype = rtype_u as i32;
+                                            let class = class_u as i32;
+                                            let ttl = ttl_u as i32;
+                                            match decode_rdata(
+                                                buf,
+                                                rtype,
+                                                class,
+                                                ttl,
+                                                rd_start,
+                                                rd_end,
+                                            ) {
+                                                Err(e) => {
+                                                    let bad: Result<(Rr, usize), DnsWireError> =
+                                                        Result::Err(e);
+                                                    return bad;
+                                                }
+                                                Ok(rdata) => {
+                                                    pos = rd_end;
+                                                    let rr = Rr {
+                                                        name: name,
+                                                        rtype: rtype,
+                                                        class: class,
+                                                        ttl: ttl,
+                                                        rdata: rdata,
+                                                    };
+                                                    let ok: Result<(Rr, usize), DnsWireError> =
+                                                        Result::Ok((rr, pos));
+                                                    return ok;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn rdata_a(octets: &[u8]) -> Rdata {
+    return Rdata::A(copy_range(octets, 0usize, len(octets)));
+}
+
+pub fn rdata_cname(name: &str) -> Rdata {
+    return Rdata::Cname(clone(name));
+}
+
+pub fn rdata_txt(text: &str) -> Rdata {
+    return Rdata::Txt(clone(text));
+}
+
+pub fn rdata_mx(preference: i32, exchange: &str) -> Rdata {
+    return Rdata::Mx(MxRdata {
+        preference: preference,
+        exchange: clone(exchange),
+    });
+}

@@ -1,0 +1,225 @@
+//! DNS Message encode/decode + query builder.
+
+mod std;
+
+import edns::opt_rr;
+import error::DnsWireError;
+import error::err_arg;
+import header::Header;
+import header::decode_header;
+import header::encode_header;
+import header::header_new;
+import rr::CLASS_IN;
+import rr::Question;
+import rr::Rr;
+import rr::decode_question;
+import rr::decode_rr;
+import rr::encode_question;
+import rr::encode_rr;
+import std::option::Option;
+import std::result::Result;
+import std::str::clone;
+import std::vec::Vec;
+import std::vec::with_capacity;
+
+/// Recursion Desired flag bit.
+pub const FLAG_RD: i32 = 256;
+
+pub struct Message {
+    pub header: Header,
+    pub questions: Vec<Question>,
+    pub answers: Vec<Rr>,
+    pub authority: Vec<Rr>,
+    pub additional: Vec<Rr>,
+}
+
+pub fn message_empty(id: i32, flags: i32) -> Message {
+    return Message {
+        header: header_new(id, flags),
+        questions: with_capacity<Question>(0usize),
+        answers: with_capacity<Rr>(0usize),
+        authority: with_capacity<Rr>(0usize),
+        additional: with_capacity<Rr>(0usize),
+    };
+}
+
+fn encode_rr_list(out: &mut Vec<u8>, list: &Vec<Rr>) -> Result<(), DnsWireError> {
+    let n = list.size();
+    let mut i: usize = 0usize;
+    while n > i {
+        match encode_rr(out, list.get(i)) {
+            Err(e) => {
+                let bad: Result<(), DnsWireError> = Result::Err(e);
+                return bad;
+            }
+            Ok(_) => {}
+        };
+        i = i + 1usize;
+    }
+    let ok: Result<(), DnsWireError> = Result::Ok(());
+    return ok;
+}
+
+fn decode_rr_list(
+    buf: &[u8],
+    start: usize,
+    count: i32,
+) -> Result<(Vec<Rr>, usize), DnsWireError> {
+    let mut list: Vec<Rr> = with_capacity<Rr>(count as usize);
+    let mut pos = start;
+    let mut i: i32 = 0;
+    while count > i {
+        match decode_rr(buf, pos) {
+            Err(e) => {
+                let bad: Result<(Vec<Rr>, usize), DnsWireError> = Result::Err(e);
+                return bad;
+            }
+            Ok(pair) => {
+                let (rr, np) = pair;
+                list.push(rr);
+                pos = np;
+            }
+        };
+        i = i + 1;
+    }
+    let ok: Result<(Vec<Rr>, usize), DnsWireError> = Result::Ok((list, pos));
+    return ok;
+}
+
+/// Encode a full DNS message (uncompressed names). Updates header counts from section sizes.
+pub fn encode_message(msg: &Message) -> Result<Vec<u8>, DnsWireError> {
+    let mut h = Header {
+        id: msg.header.id,
+        flags: msg.header.flags,
+        qdcount: msg.questions.size() as i32,
+        ancount: msg.answers.size() as i32,
+        nscount: msg.authority.size() as i32,
+        arcount: msg.additional.size() as i32,
+    };
+    let mut out = with_capacity<u8>(64usize);
+    encode_header(&mut out, &h);
+    let nq = msg.questions.size();
+    let mut i: usize = 0usize;
+    while nq > i {
+        match encode_question(&mut out, msg.questions.get(i)) {
+            Err(e) => {
+                let bad: Result<Vec<u8>, DnsWireError> = Result::Err(e);
+                return bad;
+            }
+            Ok(_) => {}
+        };
+        i = i + 1usize;
+    }
+    match encode_rr_list(&mut out, &msg.answers) {
+        Err(e) => {
+            let bad: Result<Vec<u8>, DnsWireError> = Result::Err(e);
+            return bad;
+        }
+        Ok(_) => {}
+    };
+    match encode_rr_list(&mut out, &msg.authority) {
+        Err(e) => {
+            let bad: Result<Vec<u8>, DnsWireError> = Result::Err(e);
+            return bad;
+        }
+        Ok(_) => {}
+    };
+    match encode_rr_list(&mut out, &msg.additional) {
+        Err(e) => {
+            let bad: Result<Vec<u8>, DnsWireError> = Result::Err(e);
+            return bad;
+        }
+        Ok(_) => {}
+    };
+    let _ = h;
+    let ok: Result<Vec<u8>, DnsWireError> = Result::Ok(out);
+    return ok;
+}
+
+/// Decode a DNS message from wire bytes.
+pub fn decode_message(buf: &[u8]) -> Result<Message, DnsWireError> {
+    match decode_header(buf, 0usize) {
+        Err(e) => {
+            let bad: Result<Message, DnsWireError> = Result::Err(e);
+            return bad;
+        }
+        Ok(hp) => {
+            let (header, hpos) = hp;
+            let mut pos = hpos;
+            let mut questions: Vec<Question> = with_capacity<Question>(header.qdcount as usize);
+            let mut qi: i32 = 0;
+            while header.qdcount > qi {
+                match decode_question(buf, pos) {
+                    Err(e) => {
+                        let bad: Result<Message, DnsWireError> = Result::Err(e);
+                        return bad;
+                    }
+                    Ok(qp) => {
+                        let (q, np) = qp;
+                        questions.push(q);
+                        pos = np;
+                    }
+                };
+                qi = qi + 1;
+            }
+            match decode_rr_list(buf, pos, header.ancount) {
+                Err(e) => {
+                    let bad: Result<Message, DnsWireError> = Result::Err(e);
+                    return bad;
+                }
+                Ok(ap) => {
+                    let (answers, p2) = ap;
+                    pos = p2;
+                    match decode_rr_list(buf, pos, header.nscount) {
+                        Err(e) => {
+                            let bad: Result<Message, DnsWireError> = Result::Err(e);
+                            return bad;
+                        }
+                        Ok(nsp) => {
+                            let (authority, p3) = nsp;
+                            pos = p3;
+                            match decode_rr_list(buf, pos, header.arcount) {
+                                Err(e) => {
+                                    let bad: Result<Message, DnsWireError> = Result::Err(e);
+                                    return bad;
+                                }
+                                Ok(arp) => {
+                                    let (additional, _) = arp;
+                                    let ok: Result<Message, DnsWireError> = Result::Ok(Message {
+                                        header: header,
+                                        questions: questions,
+                                        answers: answers,
+                                        authority: authority,
+                                        additional: additional,
+                                    });
+                                    return ok;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Build a standard query (`RD` set). `edns_udp` = `Some(payload)` adds OPT in additional.
+pub fn encode_query(name: &str, qtype: i32, edns_udp: Option<i32>) -> Result<Vec<u8>, DnsWireError> {
+    if len(name) == 0 {
+        let bad: Result<Vec<u8>, DnsWireError> = Result::Err(err_arg("empty name"));
+        return bad;
+    }
+    let mut msg = message_empty(4660, FLAG_RD);
+    msg.questions.push(Question {
+        name: clone(name),
+        qtype: qtype,
+        qclass: CLASS_IN,
+    });
+    match edns_udp {
+        Some(udp) => {
+            msg.additional.push(opt_rr(udp, false));
+        }
+        None => {}
+    };
+    return encode_message(&msg);
+}

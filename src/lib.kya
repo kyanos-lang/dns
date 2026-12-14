@@ -1,0 +1,78 @@
+//! `dns` 0.1.0 — pure-Kya DNS wire codec (RFC 1035 + EDNS(0)).
+//!
+//! Independent of tip `std::net::dns` (OS resolver stub). No UDP/DoH/C shim.
+//! Every fallible call returns `Result<T, DnsWireError>`.
+
+mod std;
+pub mod error;
+pub mod header;
+pub mod name;
+pub mod rr;
+pub mod edns;
+pub mod message;
+
+pub import error::DnsWireError;
+pub import error::dns_error;
+pub import error::describe;
+pub import error::err_arg;
+pub import error::err_bad_name;
+pub import error::err_bad_pointer;
+pub import error::err_bad_rdata;
+pub import error::err_truncated;
+pub import error::ERR_ARG;
+pub import error::ERR_BAD_NAME;
+pub import error::ERR_BAD_POINTER;
+pub import error::ERR_BAD_RDATA;
+pub import error::ERR_TRUNCATED;
+
+pub import header::Header;
+pub import header::decode_header;
+pub import header::encode_header;
+pub import header::header_new;
+pub import header::header_to_bytes;
+
+pub import name::decode_name;
+pub import name::encode_name;
+pub import name::MAX_LABEL_LEN;
+pub import name::MAX_NAME_LEN;
+
+pub import rr::CLASS_IN;
+pub import rr::EdnsOption;
+pub import rr::MxRdata;
+pub import rr::OptRdata;
+pub import rr::Question;
+pub import rr::Rdata;
+pub import rr::Rr;
+pub import rr::TYPE_A;
+pub import rr::TYPE_AAAA;
+pub import rr::TYPE_CNAME;
+pub import rr::TYPE_MX;
+pub import rr::TYPE_NS;
+pub import rr::TYPE_OPT;
+pub import rr::TYPE_TXT;
+pub import rr::UnknownRdata;
+pub import rr::decode_question;
+pub import rr::decode_rr;
+pub import rr::encode_question;
+pub import rr::encode_rr;
+pub import rr::rdata_a;
+pub import rr::rdata_cname;
+pub import rr::rdata_mx;
+pub import rr::rdata_txt;
+
+pub import edns::EDNS_FLAG_DO;
+pub import edns::edns_do_bit;
+pub import edns::edns_udp_payload;
+pub import edns::opt_rr;
+pub import edns::opt_rr_with_options;
+
+pub import message::FLAG_RD;
+pub import message::Message;
+pub import message::decode_message;
+pub import message::encode_message;
+pub import message::encode_query;
+pub import message::message_empty;
+
+pub fn version() -> string {
+    return "0.1.0";
+}

@@ -1,0 +1,80 @@
+//! EDNS(0) OPT helpers (RFC 6891).
+
+mod std;
+
+import rr::EdnsOption;
+import rr::OptRdata;
+import rr::Rdata;
+import rr::Rr;
+import rr::TYPE_OPT;
+import std::str::clone;
+import std::vec::Vec;
+import std::vec::with_capacity;
+
+/// DNSSEC OK (DO) bit in OPT TTL flags (RFC 6891).
+pub const EDNS_FLAG_DO: i32 = 32768;
+
+/// Build an OPT RR for additional section (`udp_payload` typically 1232 or 4096).
+pub fn opt_rr(udp_payload: i32, do_bit: bool) -> Rr {
+    let mut flags: i32 = 0;
+    if do_bit {
+        flags = EDNS_FLAG_DO;
+    }
+    let empty: Vec<EdnsOption> = with_capacity<EdnsOption>(0usize);
+    return Rr {
+        name: clone(""),
+        rtype: TYPE_OPT,
+        class: udp_payload,
+        ttl: flags,
+        rdata: Rdata::Opt(OptRdata {
+            udp_payload: udp_payload,
+            ext_rcode: 0,
+            version: 0,
+            flags: flags,
+            options: empty,
+        }),
+    };
+}
+
+/// OPT with opaque options.
+pub fn opt_rr_with_options(udp_payload: i32, flags: i32, options: Vec<EdnsOption>) -> Rr {
+    return Rr {
+        name: clone(""),
+        rtype: TYPE_OPT,
+        class: udp_payload,
+        ttl: flags,
+        rdata: Rdata::Opt(OptRdata {
+            udp_payload: udp_payload,
+            ext_rcode: 0,
+            version: 0,
+            flags: flags,
+            options: options,
+        }),
+    };
+}
+
+/// UDP payload size from an OPT Rdata, or `-1` if not OPT.
+pub fn edns_udp_payload(rd: &Rdata) -> i32 {
+    match rd {
+        Opt(opt) => {
+            return opt.udp_payload;
+        }
+        _ => {
+            return -1;
+        }
+    };
+    return -1;
+}
+
+/// True when DO bit is set on OPT flags.
+pub fn edns_do_bit(rd: &Rdata) -> bool {
+    match rd {
+        Opt(opt) => {
+            return (opt.flags & EDNS_FLAG_DO) != 0;
+        }
+        _ => {
+            return false;
+        }
+    };
+    return false;
+}

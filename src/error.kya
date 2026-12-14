@@ -1,0 +1,113 @@
+//! Typed DNS wire errors with byte offset when known.
+
+mod std;
+
+import std::convert::from::From;
+import std::convert::i32_to_string;
+import std::error::Error;
+import std::error::ErrorKind;
+import std::error::SimpleError;
+import std::error::error_new;
+import std::fmt::Buf;
+import std::fmt::Display;
+import std::fmt::write_string;
+import std::str::clone;
+
+/// Packet ended mid-field / short buffer.
+pub const ERR_TRUNCATED: i32 = 1;
+/// Compression pointer out of range or loop.
+pub const ERR_BAD_POINTER: i32 = 2;
+/// Label/name length or form invalid.
+pub const ERR_BAD_NAME: i32 = 3;
+/// RDATA length or shape invalid.
+pub const ERR_BAD_RDATA: i32 = 4;
+/// Invalid argument from caller.
+pub const ERR_ARG: i32 = 5;
+
+/// Wire encode/decode failure. `offset` is byte index when known (`-1` = unknown).
+pub struct DnsWireError {
+    pub code: i32,
+    pub offset: i32,
+    pub message: string,
+}
+
+pub fn dns_error(code: i32, offset: i32, message: &str) -> DnsWireError {
+    return DnsWireError {
+        code: code,
+        offset: offset,
+        message: clone(message),
+    };
+}
+
+pub fn err_truncated(offset: i32, message: &str) -> DnsWireError {
+    return dns_error(ERR_TRUNCATED, offset, message);
+}
+
+pub fn err_bad_pointer(offset: i32, message: &str) -> DnsWireError {
+    return dns_error(ERR_BAD_POINTER, offset, message);
+}
+
+pub fn err_bad_name(offset: i32, message: &str) -> DnsWireError {
+    return dns_error(ERR_BAD_NAME, offset, message);
+}
+
+pub fn err_bad_rdata(offset: i32, message: &str) -> DnsWireError {
+    return dns_error(ERR_BAD_RDATA, offset, message);
+}
+
+pub fn err_arg(message: &str) -> DnsWireError {
+    return dns_error(ERR_ARG, -1, message);
+}
+
+pub fn describe(e: &DnsWireError) -> string {
+    let mut out = clone("dns:");
+    if e.code == ERR_TRUNCATED {
+        out = out + "truncated";
+    } else if e.code == ERR_BAD_POINTER {
+        out = out + "bad_pointer";
+    } else if e.code == ERR_BAD_NAME {
+        out = out + "bad_name";
+    } else if e.code == ERR_BAD_RDATA {
+        out = out + "bad_rdata";
+    } else if e.code == ERR_ARG {
+        out = out + "arg";
+    } else {
+        out = out + "code" + i32_to_string(e.code);
+    }
+    if e.offset >= 0 {
+        out = out + ":off=" + i32_to_string(e.offset);
+    }
+    if (e.message.as_str()) != ("") {
+        out = out + ":" + clone(e.message.as_str());
+    }
+    return out;
+}
+
+impl Error for DnsWireError {
+    fn kind(&self) -> ErrorKind {
+        if self.code == ERR_ARG {
+            return ErrorKind::Invalid();
+        }
+        return ErrorKind::Parse();
+    }
+
+    fn code(&self) -> i32 {
+        return self.code;
+    }
+
+    fn message(&self) -> string {
+        return describe(self);
+    }
+}
+
+impl Display for DnsWireError {
+    fn fmt(&self, buf: &mut Buf) {
+        write_string(buf, describe(self));
+    }
+}
+
+impl From<DnsWireError> for SimpleError {
+    fn from(e: DnsWireError) -> SimpleError {
+        return error_new(e.kind(), e.code(), e.message());
+    }
+}
