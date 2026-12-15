@@ -55,7 +55,7 @@ fn main() {
 
 ## Pitfalls
 
-- Importing tip `std::net::dns` and expecting wire builders — wrong fence.
+- Importing `std::net::dns` and expecting wire builders — wrong fence.
 - Assuming encode emits compressed names — M1 encode is uncompressed only.
 - Expecting network I/O from this package — codec only.
 

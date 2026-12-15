@@ -7,8 +7,8 @@ Package source of truth for integrating **`dns`** (**0.1.1**): pure-Kya
 Aimed at Kyanos **developers**, **programmers**, and **architects** who build
 or inspect DNS packets offline.
 
-This package is **independent of** tip `std::net::dns` (OS resolver stub —
-Unix `res_nquery` / Win `DnsQuery_W`). Prefer tip for host lookups; use **this
+This package is **independent of** `std::net::dns` (OS resolver stub —
+Unix `res_nquery` / Win `DnsQuery_W`). Prefer for host lookups; use **this
 package** for packet codecs. Requires toolchain **Kyanos 1.0.105**. **No**
 UDP/53 client, DoH/DoT, or C shim in this cut. Encode writes **uncompressed**
 names (compression is decode-only in M1).
@@ -28,7 +28,8 @@ names (compression is decode-only in M1).
 - [Names and resource records](names-and-rr.md)
 - [EDNS(0)](edns.md)
 - [Errors](errors.md)
-- [Reference cheat sheet](reference.md)
+- [Reference](reference.md)
+- [API](api/index.md) — generated Markdown from `///` / `//!` (`scripts/docs-api.sh`)
 
 ## Related reading
 

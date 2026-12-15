@@ -1,0 +1,9 @@
+[package]
+name = "dns_doc_consumer"
+version = "0.0.0"
+entry = "src/lib.kya"
+kyanos = "1.0.105"
+
+# Dependency key is the public import name (`mod dns` → API modules `dns` / `dns::*`).
+[dependencies.dns]
+path = "../.."

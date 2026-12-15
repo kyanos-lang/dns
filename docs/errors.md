@@ -29,7 +29,7 @@ Helpers: `err_truncated`, `err_bad_pointer`, `err_bad_name`, `err_bad_rdata`, `e
 
 - Matching only on `message` text — prefer `code` constants.
 - Ignoring `offset` when debugging truncated fixtures.
-- Confusing tip `DnsError` (OS resolver) with `DnsWireError` (this package).
+- Confusing `DnsError` (OS resolver) with `DnsWireError` (this package).
 
 ## Related
 

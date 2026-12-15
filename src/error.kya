@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+
 //! Typed DNS wire errors with byte offset when known.
 
 mod std;
@@ -31,6 +37,7 @@ pub struct DnsWireError {
     pub message: string,
 }
 
+/// Construct a `DnsWireError` with code, byte offset (`-1` if unknown), and message.
 pub fn dns_error(code: i32, offset: i32, message: &str) -> DnsWireError {
     return DnsWireError {
         code: code,
@@ -39,26 +46,32 @@ pub fn dns_error(code: i32, offset: i32, message: &str) -> DnsWireError {
     };
 }
 
+/// Truncated / short-buffer error at `offset`.
 pub fn err_truncated(offset: i32, message: &str) -> DnsWireError {
     return dns_error(ERR_TRUNCATED, offset, message);
 }
 
+/// Bad compression pointer at `offset`.
 pub fn err_bad_pointer(offset: i32, message: &str) -> DnsWireError {
     return dns_error(ERR_BAD_POINTER, offset, message);
 }
 
+/// Invalid name/label at `offset`.
 pub fn err_bad_name(offset: i32, message: &str) -> DnsWireError {
     return dns_error(ERR_BAD_NAME, offset, message);
 }
 
+/// Invalid RDATA at `offset`.
 pub fn err_bad_rdata(offset: i32, message: &str) -> DnsWireError {
     return dns_error(ERR_BAD_RDATA, offset, message);
 }
 
+/// Caller argument error (offset unset).
 pub fn err_arg(message: &str) -> DnsWireError {
     return dns_error(ERR_ARG, -1, message);
 }
 
+/// Compact one-line description (`dns:code:off=…:message`).
 pub fn describe(e: &DnsWireError) -> string {
     let mut out = clone("dns:");
     if e.code == ERR_TRUNCATED {
@@ -83,6 +96,7 @@ pub fn describe(e: &DnsWireError) -> string {
     return out;
 }
 
+/// Implement the `Error` trait for `DnsWireError`.
 impl Error for DnsWireError {
     fn kind(&self) -> ErrorKind {
         if self.code == ERR_ARG {
@@ -100,12 +114,14 @@ impl Error for DnsWireError {
     }
 }
 
+/// Implement the `Display` trait for `DnsWireError`.
 impl Display for DnsWireError {
     fn fmt(&self, buf: &mut Buf) {
         write_string(buf, describe(self));
     }
 }
 
+/// Implement the `From` trait for `DnsWireError` to `SimpleError`.
 impl From<DnsWireError> for SimpleError {
     fn from(e: DnsWireError) -> SimpleError {
         return error_new(e.kind(), e.code(), e.message());

@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+
 //! Resource records + typed RDATA (A/AAAA/MX/CNAME/TXT/OPT/Unknown).
 
 mod std;
@@ -20,25 +26,36 @@ import std::str::to_utf8;
 import std::vec::Vec;
 import std::vec::with_capacity;
 
+/// RR type A (IPv4).
 pub const TYPE_A: i32 = 1;
+/// RR type NS.
 pub const TYPE_NS: i32 = 2;
+/// RR type CNAME.
 pub const TYPE_CNAME: i32 = 5;
+/// RR type MX.
 pub const TYPE_MX: i32 = 15;
+/// RR type TXT.
 pub const TYPE_TXT: i32 = 16;
+/// RR type AAAA (IPv6).
 pub const TYPE_AAAA: i32 = 28;
+/// RR type OPT (EDNS(0)).
 pub const TYPE_OPT: i32 = 41;
+/// Class IN (Internet).
 pub const CLASS_IN: i32 = 1;
 
+/// One EDNS option (`code` + opaque `data`).
 pub struct EdnsOption {
     pub code: i32,
     pub data: Vec<u8>,
 }
 
+/// MX RDATA: preference + exchange name.
 pub struct MxRdata {
     pub preference: i32,
     pub exchange: string,
 }
 
+/// OPT / EDNS(0) RDATA fields (UDP size, extended RCODE, version, flags, options).
 pub struct OptRdata {
     pub udp_payload: i32,
     pub ext_rcode: i32,
@@ -47,11 +64,13 @@ pub struct OptRdata {
     pub options: Vec<EdnsOption>,
 }
 
+/// Untyped RDATA for RR types without a dedicated variant.
 pub struct UnknownRdata {
     pub rtype: i32,
     pub data: Vec<u8>,
 }
 
+/// Typed RDATA payload for known RR types (else `Unknown`).
 pub enum Rdata {
     A(Vec<u8>),
     Aaaa(Vec<u8>),
@@ -62,12 +81,14 @@ pub enum Rdata {
     Unknown(UnknownRdata),
 }
 
+/// DNS question (QNAME / QTYPE / QCLASS).
 pub struct Question {
     pub name: string,
     pub qtype: i32,
     pub qclass: i32,
 }
 
+/// Resource record (name, type, class, TTL, RDATA).
 pub struct Rr {
     pub name: string,
     pub rtype: i32,
@@ -76,6 +97,7 @@ pub struct Rr {
     pub rdata: Rdata,
 }
 
+/// Get a byte from a buffer.
 fn packet_byte(buf: &[u8], i: usize) -> u8 {
     unsafe {
         let p = (slice_ptr(buf) + i) as *const u8;
@@ -83,6 +105,7 @@ fn packet_byte(buf: &[u8], i: usize) -> u8 {
     }
 }
 
+/// Append bytes to a vector.
 fn append_bytes(dst: &mut Vec<u8>, src: &[u8]) {
     let mut i: usize = 0usize;
     while len(src) > i {
@@ -91,6 +114,7 @@ fn append_bytes(dst: &mut Vec<u8>, src: &[u8]) {
     }
 }
 
+/// Encode one question (uncompressed QNAME + QTYPE + QCLASS).
 pub fn encode_question(out: &mut Vec<u8>, q: &Question) -> Result<(), DnsWireError> {
     match encode_name(out, q.name.as_str()) {
         Err(e) => {
@@ -105,6 +129,7 @@ pub fn encode_question(out: &mut Vec<u8>, q: &Question) -> Result<(), DnsWireErr
     return ok;
 }
 
+/// Decode one question at `off`. Returns `(Question, next_offset)`.
 pub fn decode_question(buf: &[u8], off: usize) -> Result<(Question, usize), DnsWireError> {
     match decode_name(buf, off) {
         Err(e) => {
@@ -145,6 +170,7 @@ pub fn decode_question(buf: &[u8], off: usize) -> Result<(Question, usize), DnsW
     }
 }
 
+/// Encode a list of OPT options.
 fn encode_opt_options(out: &mut Vec<u8>, options: &Vec<EdnsOption>) {
     let n = options.size();
     let mut i: usize = 0usize;
@@ -157,6 +183,7 @@ fn encode_opt_options(out: &mut Vec<u8>, options: &Vec<EdnsOption>) {
     }
 }
 
+/// Encode a list of RDATA bytes.
 fn encode_rdata_bytes(out: &mut Vec<u8>, rd: &Rdata) -> Result<(), DnsWireError> {
     match rd {
         A(addr) => {
@@ -274,6 +301,7 @@ pub fn encode_rr(out: &mut Vec<u8>, rr: &Rr) -> Result<(), DnsWireError> {
     return ok;
 }
 
+/// Decode a TXT RDATA string.
 fn decode_txt(buf: &[u8], start: usize, end: usize) -> Result<string, DnsWireError> {
     let mut out: Vec<u8> = with_capacity<u8>(end - start);
     let mut pos = start;
@@ -296,6 +324,7 @@ fn decode_txt(buf: &[u8], start: usize, end: usize) -> Result<string, DnsWireErr
     return ok;
 }
 
+/// Decode a list of OPT options.
 fn decode_opt_options(buf: &[u8], start: usize, end: usize) -> Result<Vec<EdnsOption>, DnsWireError> {
     let mut opts: Vec<EdnsOption> = with_capacity<EdnsOption>(2usize);
     let mut pos = start;
@@ -339,6 +368,7 @@ fn decode_opt_options(buf: &[u8], start: usize, end: usize) -> Result<Vec<EdnsOp
     return ok;
 }
 
+/// Decode a list of RDATA bytes.
 fn decode_rdata(
     buf: &[u8],
     rtype: i32,
@@ -441,6 +471,7 @@ fn decode_rdata(
     return ok;
 }
 
+/// Decode one RR at `off`. Returns `(Rr, next_offset)`.
 pub fn decode_rr(buf: &[u8], off: usize) -> Result<(Rr, usize), DnsWireError> {
     match decode_name(buf, off) {
         Err(e) => {
@@ -534,18 +565,22 @@ pub fn decode_rr(buf: &[u8], off: usize) -> Result<(Rr, usize), DnsWireError> {
     }
 }
 
+/// Build `Rdata::A` from raw IPv4 octets.
 pub fn rdata_a(octets: &[u8]) -> Rdata {
     return Rdata::A(copy_range(octets, 0usize, len(octets)));
 }
 
+/// Build `Rdata::Cname` from a domain name.
 pub fn rdata_cname(name: &str) -> Rdata {
     return Rdata::Cname(clone(name));
 }
 
+/// Build `Rdata::Txt` from a text string.
 pub fn rdata_txt(text: &str) -> Rdata {
     return Rdata::Txt(clone(text));
 }
 
+/// Build `Rdata::Mx` from preference + exchange.
 pub fn rdata_mx(preference: i32, exchange: &str) -> Rdata {
     return Rdata::Mx(MxRdata {
         preference: preference,

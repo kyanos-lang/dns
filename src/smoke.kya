@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+
 //! Offline `dns` smoke: header/query/fixtures/roundtrip/fail-closed.
 //! Prints `dns_smoke_ok` on success.
 
@@ -32,11 +38,13 @@ import std::str::clone;
 import std::vec::Vec;
 import std::vec::with_capacity;
 
+/// Fail with a message and abort.
 fn fail(msg: &str) {
     println(clone(msg) + "_fail");
     abort();
 }
 
+/// Expect a condition to be true, otherwise fail with a message and abort.
 fn expect(ok: bool, label: &str) {
     if !ok {
         fail(label);
@@ -44,6 +52,7 @@ fn expect(ok: bool, label: &str) {
     println(clone(label) + "_ok");
 }
 
+/// Fixture for A record.
 fn fixture_a() -> Vec<u8> {
     // test.local A -> 203.0.113.10 (from runtime_dns.c)
     let mut v = with_capacity<u8>(48usize);
@@ -94,6 +103,7 @@ fn fixture_a() -> Vec<u8> {
     return v;
 }
 
+/// Fixture for MX record.
 fn fixture_mx() -> Vec<u8> {
     let mut v = with_capacity<u8>(80usize);
     v.push(18u8);
@@ -171,6 +181,7 @@ fn fixture_mx() -> Vec<u8> {
     return v;
 }
 
+/// Fixture for CNAME record.
 fn fixture_cname() -> Vec<u8> {
     let mut v = with_capacity<u8>(64usize);
     v.push(18u8);
@@ -229,6 +240,7 @@ fn fixture_cname() -> Vec<u8> {
     return v;
 }
 
+/// Fixture for TXT record.
 fn fixture_txt() -> Vec<u8> {
     let mut v = with_capacity<u8>(64usize);
     v.push(18u8);
@@ -286,6 +298,7 @@ fn fixture_txt() -> Vec<u8> {
     return v;
 }
 
+/// Check if an A RDATA is valid.
 fn a_octets_ok(rd: &Rdata) -> bool {
     match rd {
         A(addr) => {
@@ -302,6 +315,7 @@ fn a_octets_ok(rd: &Rdata) -> bool {
     return false;
 }
 
+/// Check if an MX RDATA is valid.
 fn mx_pref_host(rd: &Rdata, pref: i32, host: &str) -> bool {
     match rd {
         Mx(mx) => {
@@ -314,6 +328,7 @@ fn mx_pref_host(rd: &Rdata, pref: i32, host: &str) -> bool {
     return false;
 }
 
+/// Check if a CNAME RDATA is valid.
 fn cname_is(rd: &Rdata, want: &str) -> bool {
     match rd {
         Cname(n) => {
@@ -326,6 +341,7 @@ fn cname_is(rd: &Rdata, want: &str) -> bool {
     return false;
 }
 
+/// Check if a TXT RDATA is valid.
 fn txt_is(rd: &Rdata, want: &str) -> bool {
     match rd {
         Txt(t) => {
@@ -338,6 +354,7 @@ fn txt_is(rd: &Rdata, want: &str) -> bool {
     return false;
 }
 
+/// Test header roundtrip.
 fn test_header_roundtrip() {
     let h = Header {
         id: 4660,
@@ -367,6 +384,7 @@ fn test_header_roundtrip() {
     };
 }
 
+/// Test query with EDNS.
 fn test_query_edns() {
     match encode_query("test.local", TYPE_A, Option::Some(1232)) {
         Err(_) => {
@@ -390,6 +408,7 @@ fn test_query_edns() {
     };
 }
 
+/// Test fixture for A record.
 fn test_fixture_a() {
     let pkt = fixture_a();
     match decode_message(pkt.as_slice()) {
@@ -405,6 +424,7 @@ fn test_fixture_a() {
     };
 }
 
+/// Test fixture for MX record.
 fn test_fixture_mx() {
     let pkt = fixture_mx();
     match decode_message(pkt.as_slice()) {
@@ -421,6 +441,7 @@ fn test_fixture_mx() {
     };
 }
 
+/// Test fixture for CNAME record.
 fn test_fixture_cname() {
     let pkt = fixture_cname();
     match decode_message(pkt.as_slice()) {
@@ -435,6 +456,7 @@ fn test_fixture_cname() {
     };
 }
 
+/// Test fixture for TXT record.
 fn test_fixture_txt() {
     let pkt = fixture_txt();
     match decode_message(pkt.as_slice()) {
@@ -449,6 +471,7 @@ fn test_fixture_txt() {
     };
 }
 
+/// Test uncompressed roundtrip.
 fn test_uncompressed_roundtrip() {
     let mut msg = message_empty(43981, 33152);
     msg.questions.push(Question {
@@ -494,6 +517,7 @@ fn test_uncompressed_roundtrip() {
     };
 }
 
+/// Test fail-closed conditions.
 fn test_fail_closed() {
     let mut short = with_capacity<u8>(4usize);
     short.push(18u8);

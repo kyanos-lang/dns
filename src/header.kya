@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+
 //! DNS header (RFC 1035 §4.1.1) encode/decode.
 
 mod std;
@@ -20,6 +26,7 @@ pub struct Header {
     pub arcount: i32,
 }
 
+/// New header with counts zeroed.
 pub fn header_new(id: i32, flags: i32) -> Header {
     return Header {
         id: id,

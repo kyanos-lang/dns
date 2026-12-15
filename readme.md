@@ -1,7 +1,7 @@
 # dns
 
-Pure-Kya **DNS wire codec**. Independent of tip `std::net::dns` (OS resolver
-stub). Prefer tip for host lookups; use this package for RFC 1035 encode/decode,
+Pure-Kya **DNS wire codec**. Independent of `std::net::dns` (OS resolver
+stub). Prefer for host lookups; use this package for RFC 1035 encode/decode,
 compression **decode**, and EDNS(0) OPT. **No** UDP/53 client, DoH/DoT, or C
 shim. Encode writes **uncompressed** names (M1).
 
@@ -13,8 +13,13 @@ shim. Encode writes **uncompressed** names (M1).
 
 ## Documentation
 
-Field notes: [docs/index.md](docs/index.md) — fence vs tip,
-messages, names/RRs, EDNS(0), and errors.
+Guides: [docs/index.md](docs/index.md). **API** tab (signatures + doc comments)
+is generated from source so it cannot drift:
+
+```bash
+./scripts/docs-api.sh   # needs kyanos + kdocs on PATH (or KYANOS_BIN / KYANOS_DOCS)
+# open dist/index.html
+```
 
 ## Usage
 
@@ -53,6 +58,6 @@ fn main() {
 ./scripts/build_smoke.sh   # prints dns_smoke_ok
 ```
 
-Offline only — fixtures ported from tip `runtime_dns.c` selftests (no network).
+Offline only — fixtures ported from `runtime_dns.c` selftests (no network).
 
 Catalogue: [Packages](https://kyanoslang.org/packages).

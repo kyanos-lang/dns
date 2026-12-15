@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+
 //! QNAME encode (uncompressed) + decode with RFC 1035 compression pointers.
 
 mod std;
@@ -16,10 +22,14 @@ import std::str::to_utf8;
 import std::vec::Vec;
 import std::vec::with_capacity;
 
+/// Max encoded domain name length (RFC 1035).
 pub const MAX_NAME_LEN: i32 = 253;
+/// Max single label length.
 pub const MAX_LABEL_LEN: i32 = 63;
+/// Max compression pointer hops before fail-closed.
 pub const MAX_POINTER_HOPS: i32 = 5;
 
+/// Append bytes to a vector.
 fn append_bytes(dst: &mut Vec<u8>, src: &[u8]) {
     let mut i: usize = 0usize;
     while len(src) > i {
@@ -31,6 +41,7 @@ fn append_bytes(dst: &mut Vec<u8>, src: &[u8]) {
     }
 }
 
+/// Get a byte from a buffer.
 fn packet_byte(buf: &[u8], i: usize) -> u8 {
     unsafe {
         let p = (slice_ptr(buf) + i) as *const u8;

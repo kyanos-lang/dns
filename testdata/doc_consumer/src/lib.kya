@@ -1,0 +1,8 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+ 
+//! Emit-api consumer so symbols appear under import name `dns`.
+mod dns;

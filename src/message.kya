@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Kyanos Language Foundation (KLF) Authors. All rights reserved.
+ * Licensed under either of Apache License 2.0 or MIT, at your option. Licenses are located in the root folder.
+ * https://kyanoslang.org
+ */
+
 //! DNS Message encode/decode + query builder.
 
 mod std;
@@ -25,6 +31,7 @@ import std::vec::with_capacity;
 /// Recursion Desired flag bit.
 pub const FLAG_RD: i32 = 256;
 
+/// Full DNS message: header + four RR sections.
 pub struct Message {
     pub header: Header,
     pub questions: Vec<Question>,
@@ -33,6 +40,7 @@ pub struct Message {
     pub additional: Vec<Rr>,
 }
 
+/// Empty message with the given id/flags (all sections empty).
 pub fn message_empty(id: i32, flags: i32) -> Message {
     return Message {
         header: header_new(id, flags),
@@ -43,6 +51,7 @@ pub fn message_empty(id: i32, flags: i32) -> Message {
     };
 }
 
+/// Encode a list of RR records.
 fn encode_rr_list(out: &mut Vec<u8>, list: &Vec<Rr>) -> Result<(), DnsWireError> {
     let n = list.size();
     let mut i: usize = 0usize;
@@ -60,6 +69,7 @@ fn encode_rr_list(out: &mut Vec<u8>, list: &Vec<Rr>) -> Result<(), DnsWireError>
     return ok;
 }
 
+/// Decode a list of RR records.
 fn decode_rr_list(
     buf: &[u8],
     start: usize,

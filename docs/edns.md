@@ -36,7 +36,7 @@ Use `opt_rr_with_options` when attaching `EdnsOption` TLVs.
 
 - Treating OPT like a normal answer RR in application logic.
 - Expecting DoH/DoT framing — EDNS here is wire OPT only, not HTTPS DNS.
-- Forgetting that tip std lookups do not expose these builders.
+- Forgetting that std lookups do not expose these builders.
 
 ## Related
 

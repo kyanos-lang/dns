@@ -20,31 +20,31 @@ name lookup.
 ```text
 Application host lookup (A/AAAA/MX/…)
         |
-        +-- tip std::net::dns  (OS resolver)
+        +-- std::net::dns  (OS resolver)
         |
 Packet builders / offline fixtures / EDNS tooling
         |
         +-- dns  (this package) --> Header / Name / RR / Message / OPT
 ```
 
-## Fence vs tip std
+## Fence vs std
 
 | Surface | Where |
 | :--- | :--- |
-| OS A/AAAA/MX/… lookup | tip `std::net::dns` |
+| OS A/AAAA/MX/… lookup | `std::net::dns` |
 | Wire encode/decode, compression decode, EDNS(0) OPT | **this package (0.1.1)** |
 | DoH/DoT / UDP client | out of scope (follow-on) |
 
 ## When to use
 
 - Building or parsing DNS messages in tests, proxies, or custom resolvers you own.
-- Attaching EDNS(0) OPT (UDP payload, DO bit) without inventing tip std APIs.
-- Offline fixtures ported from tip `runtime_dns.c` selftests (no network).
+- Attaching EDNS(0) OPT (UDP payload, DO bit) without inventing std APIs.
+- Offline fixtures ported from `runtime_dns.c` selftests (no network).
 
 ## When not to use
 
-- Ordinary `lookup_a` / `lookup_mx` style resolution → tip `std::net::dns`.
-- Expecting tip std to re-export this codec — it will not.
+- Ordinary `lookup_a` / `lookup_mx` style resolution → `std::net::dns`.
+- Expecting std to re-export this codec — it will not.
 - Needing a shipped UDP/53 or DoH client in this package — not present yet.
 
 ## Related

@@ -1,0 +1,35 @@
+schema_version = 2
+title = "dns"
+base_url = ""
+out = "dist"
+layout = "docs"
+pretty = false
+
+[instances.guides]
+  kind = "docs"
+  source = "docs"
+  mount = "/"
+  current = "next"
+  versions = "versions/guides"
+
+[build]
+  max_page_bytes = 8388608
+  exclude = []
+
+# API tab from source comments — run via kdocs build / scripts/docs-api.sh
+[[extractors]]
+  id = "dns-api"
+  command = ["bash", "scripts/emit-api.sh"]
+
+[api]
+  json = "target/doc-kya/api.json"
+
+[i18n]
+  default = "en"
+
+[nav]
+  "Home" = "index.md"
+  "Overview" = "overview.md"
+  "Getting started" = "getting-started.md"
+  "Reference" = "reference.md"
+  "API" = "api/index.md"
