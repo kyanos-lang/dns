@@ -1,0 +1,9 @@
+[package]
+name = "dns"
+version = "0.1.1"
+entry = "src/lib.kya"
+kyanos = "1.0.105"
+repository = "github.com/kyanos-lang/dns"
+
+[layout]
+archetype = "library"

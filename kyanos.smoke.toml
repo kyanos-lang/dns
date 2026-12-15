@@ -1,0 +1,5 @@
+[package]
+name = "dns_smoke"
+version = "0.1.1"
+entry = "src/smoke.kya"
+kyanos = "1.0.105"

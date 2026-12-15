@@ -1,0 +1,175 @@
+//! QNAME encode (uncompressed) + decode with RFC 1035 compression pointers.
+
+mod std;
+
+import error::DnsWireError;
+import error::err_bad_name;
+import error::err_bad_pointer;
+import error::err_truncated;
+import std::bytes::slice_ptr;
+import std::result::Result;
+import std::str::clone;
+import std::str::from_utf8;
+import std::str::join;
+import std::str::split;
+import std::str::to_utf8;
+import std::vec::Vec;
+import std::vec::with_capacity;
+
+pub const MAX_NAME_LEN: i32 = 253;
+pub const MAX_LABEL_LEN: i32 = 63;
+pub const MAX_POINTER_HOPS: i32 = 5;
+
+fn append_bytes(dst: &mut Vec<u8>, src: &[u8]) {
+    let mut i: usize = 0usize;
+    while len(src) > i {
+        unsafe {
+            let p = (slice_ptr(src) + i) as *const u8;
+            dst.push(*p);
+        }
+        i = i + 1usize;
+    }
+}
+
+fn packet_byte(buf: &[u8], i: usize) -> u8 {
+    unsafe {
+        let p = (slice_ptr(buf) + i) as *const u8;
+        return *p;
+    }
+}
+
+/// Encode an uncompressed domain name (labels + terminating 0). Root / empty → single 0.
+pub fn encode_name(out: &mut Vec<u8>, name: &str) -> Result<(), DnsWireError> {
+    if len(name) == 0 || name == "." {
+        out.push(0u8);
+        let ok: Result<(), DnsWireError> = Result::Ok(());
+        return ok;
+    }
+    let labels = split(name, ".");
+    let n = labels.size();
+    let mut total: i32 = 0;
+    let mut i: usize = 0usize;
+    while n > i {
+        let lab = labels.get(i).as_str();
+        let lb = to_utf8(lab);
+        let llen = lb.size() as i32;
+        if llen == 0 {
+            if i + 1usize == n {
+                break;
+            }
+            let bad: Result<(), DnsWireError> = Result::Err(err_bad_name(-1, "empty label"));
+            return bad;
+        }
+        if llen > MAX_LABEL_LEN {
+            let bad: Result<(), DnsWireError> = Result::Err(err_bad_name(-1, "label too long"));
+            return bad;
+        }
+        total = total + llen + 1;
+        if total > MAX_NAME_LEN + 1 {
+            let bad: Result<(), DnsWireError> = Result::Err(err_bad_name(-1, "name too long"));
+            return bad;
+        }
+        out.push(llen as u8);
+        append_bytes(out, lb.as_slice());
+        i = i + 1usize;
+    }
+    out.push(0u8);
+    let ok: Result<(), DnsWireError> = Result::Ok(());
+    return ok;
+}
+
+/// Decode a domain name at `off`. Follows compression pointers into `buf`.
+/// Returns `(name, next_offset)` where `next_offset` is after this name field
+/// (skips past the first pointer or root terminator in the linear walk).
+pub fn decode_name(buf: &[u8], off: usize) -> Result<(string, usize), DnsWireError> {
+    let blen = len(buf);
+    if off >= blen {
+        let bad: Result<(string, usize), DnsWireError> =
+            Result::Err(err_truncated(off as i32, "name"));
+        return bad;
+    }
+    let mut parts: Vec<string> = with_capacity<string>(8usize);
+    let mut pos = off;
+    let mut end_off = off;
+    let mut jumped = false;
+    let mut hops: i32 = 0;
+    let mut total: i32 = 0;
+    loop {
+        if pos >= blen {
+            let bad: Result<(string, usize), DnsWireError> =
+                Result::Err(err_truncated(pos as i32, "name byte"));
+            return bad;
+        }
+        let b = packet_byte(buf, pos) as i32;
+        if (b & 192) == 192 {
+            if pos + 1usize >= blen {
+                let bad: Result<(string, usize), DnsWireError> =
+                    Result::Err(err_truncated(pos as i32, "pointer"));
+                return bad;
+            }
+            let b2 = packet_byte(buf, pos + 1usize) as i32;
+            let ptr = ((b & 63) << 8) | b2;
+            if (ptr as usize) >= blen {
+                let bad: Result<(string, usize), DnsWireError> =
+                    Result::Err(err_bad_pointer(pos as i32, "pointer oob"));
+                return bad;
+            }
+            if !jumped {
+                end_off = pos + 2usize;
+                jumped = true;
+            }
+            hops = hops + 1;
+            if hops > MAX_POINTER_HOPS {
+                let bad: Result<(string, usize), DnsWireError> =
+                    Result::Err(err_bad_pointer(pos as i32, "pointer loop"));
+                return bad;
+            }
+            pos = ptr as usize;
+            continue;
+        }
+        if (b & 192) != 0 {
+            let bad: Result<(string, usize), DnsWireError> =
+                Result::Err(err_bad_name(pos as i32, "reserved label bits"));
+            return bad;
+        }
+        if b == 0 {
+            if !jumped {
+                end_off = pos + 1usize;
+            }
+            break;
+        }
+        if b > MAX_LABEL_LEN {
+            let bad: Result<(string, usize), DnsWireError> =
+                Result::Err(err_bad_name(pos as i32, "label too long"));
+            return bad;
+        }
+        let lab_len = b as usize;
+        if pos + 1usize + lab_len > blen {
+            let bad: Result<(string, usize), DnsWireError> =
+                Result::Err(err_truncated(pos as i32, "label bytes"));
+            return bad;
+        }
+        pos = pos + 1usize;
+        let mut lab_bytes: Vec<u8> = with_capacity<u8>(lab_len);
+        let mut j: usize = 0usize;
+        while lab_len > j {
+            lab_bytes.push(packet_byte(buf, pos + j));
+            j = j + 1usize;
+        }
+        pos = pos + lab_len;
+        total = total + (lab_len as i32) + 1;
+        if total > MAX_NAME_LEN + 1 {
+            let bad: Result<(string, usize), DnsWireError> =
+                Result::Err(err_bad_name(off as i32, "name too long"));
+            return bad;
+        }
+        parts.push(from_utf8(lab_bytes.as_slice()));
+    }
+    if parts.size() == 0 {
+        let ok: Result<(string, usize), DnsWireError> = Result::Ok((clone(""), end_off));
+        return ok;
+    }
+    let name = join(parts, ".");
+    let ok: Result<(string, usize), DnsWireError> = Result::Ok((name, end_off));
+    return ok;
+}

@@ -1,0 +1,582 @@
+//! Offline `dns` smoke: header/query/fixtures/roundtrip/fail-closed.
+//! Prints `dns_smoke_ok` on success.
+
+mod std;
+mod error;
+mod header;
+mod name;
+mod rr;
+mod edns;
+mod message;
+
+import error::ERR_BAD_NAME;
+import error::ERR_BAD_POINTER;
+import error::ERR_TRUNCATED;
+import header::Header;
+import header::decode_header;
+import header::header_to_bytes;
+import message::decode_message;
+import message::encode_message;
+import message::encode_query;
+import message::message_empty;
+import rr::CLASS_IN;
+import rr::Question;
+import rr::Rdata;
+import rr::Rr;
+import rr::TYPE_A;
+import edns::edns_udp_payload;
+import edns::opt_rr;
+import std::io::println;
+import std::option::Option;
+import std::str::clone;
+import std::vec::Vec;
+import std::vec::with_capacity;
+
+fn fail(msg: &str) {
+    println(clone(msg) + "_fail");
+    abort();
+}
+
+fn expect(ok: bool, label: &str) {
+    if !ok {
+        fail(label);
+    }
+    println(clone(label) + "_ok");
+}
+
+fn fixture_a() -> Vec<u8> {
+    // test.local A -> 203.0.113.10 (from runtime_dns.c)
+    let mut v = with_capacity<u8>(48usize);
+    v.push(18u8);
+    v.push(52u8);
+    v.push(129u8);
+    v.push(128u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(4u8);
+    v.push(116u8);
+    v.push(101u8);
+    v.push(115u8);
+    v.push(116u8);
+    v.push(5u8);
+    v.push(108u8);
+    v.push(111u8);
+    v.push(99u8);
+    v.push(97u8);
+    v.push(108u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(192u8);
+    v.push(12u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(44u8);
+    v.push(0u8);
+    v.push(4u8);
+    v.push(203u8);
+    v.push(0u8);
+    v.push(113u8);
+    v.push(10u8);
+    return v;
+}
+
+fn fixture_mx() -> Vec<u8> {
+    let mut v = with_capacity<u8>(80usize);
+    v.push(18u8);
+    v.push(52u8);
+    v.push(129u8);
+    v.push(128u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(2u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(4u8);
+    v.push(116u8);
+    v.push(101u8);
+    v.push(115u8);
+    v.push(116u8);
+    v.push(5u8);
+    v.push(108u8);
+    v.push(111u8);
+    v.push(99u8);
+    v.push(97u8);
+    v.push(108u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(15u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(192u8);
+    v.push(12u8);
+    v.push(0u8);
+    v.push(15u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(44u8);
+    v.push(0u8);
+    v.push(9u8);
+    v.push(0u8);
+    v.push(10u8);
+    v.push(4u8);
+    v.push(109u8);
+    v.push(97u8);
+    v.push(105u8);
+    v.push(108u8);
+    v.push(192u8);
+    v.push(12u8);
+    v.push(192u8);
+    v.push(12u8);
+    v.push(0u8);
+    v.push(15u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(44u8);
+    v.push(0u8);
+    v.push(11u8);
+    v.push(0u8);
+    v.push(20u8);
+    v.push(6u8);
+    v.push(98u8);
+    v.push(97u8);
+    v.push(99u8);
+    v.push(107u8);
+    v.push(117u8);
+    v.push(112u8);
+    v.push(192u8);
+    v.push(12u8);
+    return v;
+}
+
+fn fixture_cname() -> Vec<u8> {
+    let mut v = with_capacity<u8>(64usize);
+    v.push(18u8);
+    v.push(52u8);
+    v.push(129u8);
+    v.push(128u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(3u8);
+    v.push(119u8);
+    v.push(119u8);
+    v.push(119u8);
+    v.push(4u8);
+    v.push(116u8);
+    v.push(101u8);
+    v.push(115u8);
+    v.push(116u8);
+    v.push(5u8);
+    v.push(108u8);
+    v.push(111u8);
+    v.push(99u8);
+    v.push(97u8);
+    v.push(108u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(5u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(192u8);
+    v.push(12u8);
+    v.push(0u8);
+    v.push(5u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(44u8);
+    v.push(0u8);
+    v.push(8u8);
+    v.push(6u8);
+    v.push(116u8);
+    v.push(97u8);
+    v.push(114u8);
+    v.push(103u8);
+    v.push(101u8);
+    v.push(116u8);
+    v.push(192u8);
+    v.push(16u8);
+    return v;
+}
+
+fn fixture_txt() -> Vec<u8> {
+    let mut v = with_capacity<u8>(64usize);
+    v.push(18u8);
+    v.push(52u8);
+    v.push(129u8);
+    v.push(128u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(4u8);
+    v.push(116u8);
+    v.push(101u8);
+    v.push(115u8);
+    v.push(116u8);
+    v.push(5u8);
+    v.push(108u8);
+    v.push(111u8);
+    v.push(99u8);
+    v.push(97u8);
+    v.push(108u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(16u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(192u8);
+    v.push(12u8);
+    v.push(0u8);
+    v.push(16u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(0u8);
+    v.push(0u8);
+    v.push(1u8);
+    v.push(44u8);
+    v.push(0u8);
+    v.push(12u8);
+    v.push(11u8);
+    v.push(118u8);
+    v.push(61u8);
+    v.push(115u8);
+    v.push(112u8);
+    v.push(102u8);
+    v.push(49u8);
+    v.push(32u8);
+    v.push(45u8);
+    v.push(97u8);
+    v.push(108u8);
+    v.push(108u8);
+    return v;
+}
+
+fn a_octets_ok(rd: &Rdata) -> bool {
+    match rd {
+        A(addr) => {
+            return addr.size() == 4usize
+                && *addr.get(0) == 203u8
+                && *addr.get(1) == 0u8
+                && *addr.get(2) == 113u8
+                && *addr.get(3) == 10u8;
+        }
+        _ => {
+            return false;
+        }
+    };
+    return false;
+}
+
+fn mx_pref_host(rd: &Rdata, pref: i32, host: &str) -> bool {
+    match rd {
+        Mx(mx) => {
+            return mx.preference == pref && mx.exchange.as_str() == host;
+        }
+        _ => {
+            return false;
+        }
+    };
+    return false;
+}
+
+fn cname_is(rd: &Rdata, want: &str) -> bool {
+    match rd {
+        Cname(n) => {
+            return n.as_str() == want;
+        }
+        _ => {
+            return false;
+        }
+    };
+    return false;
+}
+
+fn txt_is(rd: &Rdata, want: &str) -> bool {
+    match rd {
+        Txt(t) => {
+            return t.as_str() == want;
+        }
+        _ => {
+            return false;
+        }
+    };
+    return false;
+}
+
+fn test_header_roundtrip() {
+    let h = Header {
+        id: 4660,
+        flags: 33152,
+        qdcount: 1,
+        ancount: 1,
+        nscount: 0,
+        arcount: 0,
+    };
+    let bytes = header_to_bytes(&h);
+    expect(bytes.size() == 12usize, "hdr_len");
+    match decode_header(bytes.as_slice(), 0usize) {
+        Err(_) => {
+            fail("hdr_decode");
+        }
+        Ok(pair) => {
+            let (got, off) = pair;
+            expect(off == 12usize, "hdr_off");
+            expect(
+                got.id == h.id
+                    && got.flags == h.flags
+                    && got.qdcount == h.qdcount
+                    && got.ancount == h.ancount,
+                "hdr_fields",
+            );
+        }
+    };
+}
+
+fn test_query_edns() {
+    match encode_query("test.local", TYPE_A, Option::Some(1232)) {
+        Err(_) => {
+            fail("query_encode");
+        }
+        Ok(bytes) => {
+            match decode_message(bytes.as_slice()) {
+                Err(_) => {
+                    fail("query_decode");
+                }
+                Ok(msg) => {
+                    expect(msg.questions.size() == 1usize, "query_qd");
+                    expect(msg.questions.get(0).name.as_str() == "test.local", "query_name");
+                    expect(msg.questions.get(0).qtype == TYPE_A, "query_type");
+                    expect(msg.additional.size() == 1usize, "query_ar");
+                    let ar0 = msg.additional.get(0);
+                    expect(edns_udp_payload(&ar0.rdata) == 1232, "query_udp");
+                }
+            }
+        }
+    };
+}
+
+fn test_fixture_a() {
+    let pkt = fixture_a();
+    match decode_message(pkt.as_slice()) {
+        Err(_) => {
+            fail("a_decode");
+        }
+        Ok(msg) => {
+            expect(msg.answers.size() == 1usize, "a_count");
+            let a0 = msg.answers.get(0);
+            expect(a0.name.as_str() == "test.local", "a_name");
+            expect(a_octets_ok(&a0.rdata), "a_addr");
+        }
+    };
+}
+
+fn test_fixture_mx() {
+    let pkt = fixture_mx();
+    match decode_message(pkt.as_slice()) {
+        Err(_) => {
+            fail("mx_decode");
+        }
+        Ok(msg) => {
+            expect(msg.answers.size() == 2usize, "mx_count");
+            let m0 = msg.answers.get(0);
+            let m1 = msg.answers.get(1);
+            expect(mx_pref_host(&m0.rdata, 10, "mail.test.local"), "mx0");
+            expect(mx_pref_host(&m1.rdata, 20, "backup.test.local"), "mx1");
+        }
+    };
+}
+
+fn test_fixture_cname() {
+    let pkt = fixture_cname();
+    match decode_message(pkt.as_slice()) {
+        Err(_) => {
+            fail("cname_decode");
+        }
+        Ok(msg) => {
+            expect(msg.answers.size() == 1usize, "cname_count");
+            let c0 = msg.answers.get(0);
+            expect(cname_is(&c0.rdata, "target.test.local"), "cname_target");
+        }
+    };
+}
+
+fn test_fixture_txt() {
+    let pkt = fixture_txt();
+    match decode_message(pkt.as_slice()) {
+        Err(_) => {
+            fail("txt_decode");
+        }
+        Ok(msg) => {
+            expect(msg.answers.size() == 1usize, "txt_count");
+            let t0 = msg.answers.get(0);
+            expect(txt_is(&t0.rdata, "v=spf1 -all"), "txt_body");
+        }
+    };
+}
+
+fn test_uncompressed_roundtrip() {
+    let mut msg = message_empty(43981, 33152);
+    msg.questions.push(Question {
+        name: clone("example.com"),
+        qtype: TYPE_A,
+        qclass: CLASS_IN,
+    });
+    let mut addr = with_capacity<u8>(4usize);
+    addr.push(203u8);
+    addr.push(0u8);
+    addr.push(113u8);
+    addr.push(10u8);
+    msg.answers.push(Rr {
+        name: clone("example.com"),
+        rtype: TYPE_A,
+        class: CLASS_IN,
+        ttl: 300,
+        rdata: Rdata::A(addr),
+    });
+    msg.additional.push(opt_rr(1232, false));
+    match encode_message(&msg) {
+        Err(_) => {
+            fail("rt_encode");
+        }
+        Ok(bytes) => {
+            match decode_message(bytes.as_slice()) {
+                Err(_) => {
+                    fail("rt_decode");
+                }
+                Ok(got) => {
+                    expect(got.header.id == 43981, "rt_id");
+                    expect(got.questions.size() == 1usize, "rt_qd");
+                    expect(got.questions.get(0).name.as_str() == "example.com", "rt_qname");
+                    expect(got.answers.size() == 1usize, "rt_an");
+                    let a0 = got.answers.get(0);
+                    expect(a_octets_ok(&a0.rdata), "rt_a");
+                    expect(got.additional.size() == 1usize, "rt_ar");
+                    let ar0 = got.additional.get(0);
+                    expect(edns_udp_payload(&ar0.rdata) == 1232, "rt_opt");
+                }
+            }
+        }
+    };
+}
+
+fn test_fail_closed() {
+    let mut short = with_capacity<u8>(4usize);
+    short.push(18u8);
+    short.push(52u8);
+    short.push(1u8);
+    short.push(0u8);
+    match decode_message(short.as_slice()) {
+        Ok(_) => {
+            fail("trunc_should_err");
+        }
+        Err(e) => {
+            expect(e.code == ERR_TRUNCATED, "trunc_code");
+        }
+    };
+
+    // pointer past end: name starts with compression bytes C0 FF
+    let mut badptr = with_capacity<u8>(14usize);
+    badptr.push(18u8);
+    badptr.push(52u8);
+    badptr.push(1u8);
+    badptr.push(0u8);
+    badptr.push(0u8);
+    badptr.push(1u8);
+    badptr.push(0u8);
+    badptr.push(0u8);
+    badptr.push(0u8);
+    badptr.push(0u8);
+    badptr.push(0u8);
+    badptr.push(0u8);
+    badptr.push(192u8);
+    badptr.push(255u8);
+    match decode_message(badptr.as_slice()) {
+        Ok(_) => {
+            fail("ptr_should_err");
+        }
+        Err(e) => {
+            expect(e.code == ERR_BAD_POINTER || e.code == ERR_TRUNCATED, "ptr_code");
+        }
+    };
+
+    // oversize label length 64
+    let mut badlab = with_capacity<u8>(80usize);
+    badlab.push(18u8);
+    badlab.push(52u8);
+    badlab.push(1u8);
+    badlab.push(0u8);
+    badlab.push(0u8);
+    badlab.push(1u8);
+    badlab.push(0u8);
+    badlab.push(0u8);
+    badlab.push(0u8);
+    badlab.push(0u8);
+    badlab.push(0u8);
+    badlab.push(0u8);
+    badlab.push(64u8);
+    let mut i: i32 = 0;
+    while 64 > i {
+        badlab.push(65u8);
+        i = i + 1;
+    }
+    badlab.push(0u8);
+    badlab.push(0u8);
+    badlab.push(1u8);
+    badlab.push(0u8);
+    badlab.push(1u8);
+    match decode_message(badlab.as_slice()) {
+        Ok(_) => {
+            fail("lab_should_err");
+        }
+        Err(e) => {
+            expect(e.code == ERR_BAD_NAME || e.code == ERR_TRUNCATED, "lab_code");
+        }
+    };
+}
+
+fn main() {
+    test_header_roundtrip();
+    test_query_edns();
+    test_fixture_a();
+    test_fixture_mx();
+    test_fixture_cname();
+    test_fixture_txt();
+    test_uncompressed_roundtrip();
+    test_fail_closed();
+    println("dns_smoke_ok");
+}
